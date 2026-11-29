@@ -220,7 +220,8 @@ The same music, typed instead of said: as slash commands (`/play`, `/music ...`)
 
 ## Party games
 
-- **"Let's play trivia"**, "give us a riddle", "would you rather": a shared game for everyone in the channel, with a scoreboard. Anyone can answer; it says whether you're right and keeps score. "What's the score?" and "end the game" work. The game is per channel (the voice call, a text channel, or a PC), or per person when there is none, and ends after 30 minutes with nobody playing.
+- **"Let's play trivia"**, "movie trivia", "quiz us on the Roman empire", "ten hard science questions", "true or false", "give us some riddles", "would you rather": a game for everyone in the call. She reads each question and four choices; just say your answer, no need for her name. One guess each; the first right answer gets the point, and she keeps score by person. Without her name, "skip", "hint", "repeat the question", "what's the score" and "stop the trivia" work. She never asks a question twice, in one game or a later one on the same server. Ten questions unless you say how many.
+- **Other games** ("let's play twenty questions") she runs herself, with a scoreboard. Anyone in the call can answer while a question is open, and she won't ask one twice.
 - **"Roll 2d20"**, "roll a d6 plus 2", "pick a number from 1 to 10": real random dice (1 to 20 dice, 2 to 1,000 sides).
 - **"Flip a coin".**
 

@@ -243,9 +243,19 @@ File: `src/features/games.ts`. State is per channel (the voice call, a text chan
 |---|---|---|
 | `roll_dice` | `dice` (required): "d20", "2d6", "3d8+2" | 1-20 dice, 2-1000 sides, cryptographic randomness. |
 | `flip_coin` | none | Cryptographic randomness. |
-| `game` | `action` (`start`, `ask`, `award`, `scores`, `end`; required), `kind`, `question`, `answer`, `player`, `points` | One shared game with a scoreboard (trivia, riddles, would you rather). The model sets the question and answer; prompt lines mark them as data and keep the answer secret until someone answers. Points per award are clamped to -10..10. |
+| `trivia` | `action` (`start`, `stop`, `skip`, `score`; required), `kind` (`trivia`, `riddles`, `would you rather`), `topic`, `difficulty` (`easy`, `medium`, `hard`), `rounds`, `true_false`, `no_choices` | Starts or controls a game that runs itself (`src/features/trivia.ts`): it reads each question and its choices, hears anyone's answer without her name, judges it, keeps score by person and never repeats a question. Returns nothing to say after a start. |
+| `game` | `action` (`start`, `ask`, `award`, `scores`, `end`; required), `kind`, `question`, `answer`, `player`, `points` | Other games the model runs itself (twenty questions, word games). Refuses trivia, riddles, true or false and would you rather (that's `trivia`), a question already asked in the game, and a question whose answer was already used. Every question asked is listed in the prompt. Points per award are clamped to -10..10. |
 
-Guessing songs is `music_quiz`, not `game`.
+Guessing songs is `music_quiz`, not `game` or `trivia`.
+
+### Trivia, riddles, would you rather (`src/features/trivia.ts`)
+
+- **Questions.** Trivia on no topic, or on one of Open Trivia DB's categories (movies, music, TV, video games, science, computers, math, mythology, sports, geography, history, politics, art, celebrities, animals, vehicles, comics, gadgets, anime, cartoons, books, board games, musicals), comes from [Open Trivia DB](https://opentdb.com) (CC BY-SA 4.0, fetched at run time, one request every 5 seconds, a session token per place so it never serves a question twice). Hard ones only when asked for. Other topics, riddles and would-you-rather are written by the model in batches of ten, told the last 50 questions asked in that place. Each one stands in for the other when it fails.
+- **Never twice.** Every question asked is kept per place (`guild:<id>`, or the PC's room) in `trivia-seen.json`, at most 4,000 ids and the last 80 texts per kind, and a new game leaves them out. In one game, a second question with the same answer is dropped too.
+- **Hearing answers.** While a question is open, words from anyone in the room go to the game before the controller, so no wake word or follow-up window is needed (`trivias.heard` in `stack.ts`, after the ignore list and the PC's hand-over to the call). Trivia reads its choices; `pickChoice` (`src/features/trivia-match.ts`) picks the one that was said by its own words, numbers said as words, sound-alikes for misheard names ("Nasferado" → Nosferatu), ordinals ("the second one") and true or false. Naming two choices, or more than nine words, is no answer, so her own reading picked up by a mic doesn't count. One guess per person per question; when everyone in the room has guessed wrong, she says the answer. Riddles take free answers: close ones get one small model call (at most three per question).
+- **Orders without her name** while it runs: skip, hint, repeat (or "say that again", "what was the question"), what's the score, stop the trivia. A start needs her name.
+- **Flow.** The question, then 20 seconds to answer (`trivia.answerSeconds`; riddles get half again, would-you-rather 15) with a hint halfway (two wrong choices ruled out, or the first letter), then the answer and the next question. Two questions in a row with nobody answering end it, and so does an empty call. Three right in a row gets a call-out. Would-you-rather counts votes (the last pick counts), ends a round once everyone has picked, and adds her own pick.
+- It won't start over the music quiz, and the music quiz won't start over it.
 
 ---
 

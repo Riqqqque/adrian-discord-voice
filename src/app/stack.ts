@@ -73,6 +73,7 @@ import { IgnoreList, ignoreTool, musicRefusal } from '../features/ignore.js';
 import { MusicTaste } from '../features/taste.js';
 import { deezerTopTracks, describe as trackName, ffmpegDecoder, MusicPlayer, musicRules, musicState, musicTools, PlexMusicSource, type MusicSource, whoAsked, YoutubeSource, YTM_API } from '../features/music.js';
 import { modelJudge, type QuizRoom, Quizzes } from '../features/quiz.js';
+import { modelQuestions, OpenTdb, SeenQuestions, triviaJudge, TriviaGames, type TriviaRoom } from '../features/trivia.js';
 import { linksLine, PLAY_THAT_LINK, RecentLinks } from '../features/links.js';
 import { CloudBudget } from '../speech/cloud-budget.js';
 import { ParakeetStt } from '../speech/sherpa.js';
@@ -550,7 +551,7 @@ export async function startVoiceStack(
   /** Links and media per person, and who started the music, for the PC handoff (memory only). */
   const watch = watchDiscord(client, { readable: readChannels, allowedGuilds: config.allowedGuilds, keepMs: config.handoff.keepMinutes * 60_000 });
   const musicStarts = new MusicStarts();
-  const games = new PartyGames();
+  const games = new PartyGames(Date.now, (ctx) => roomFor(ctx).key);
   const room = new RoomTalk();
 
   // --- heads-ups on joining, the weekly recap (features/headsup.ts, recap.ts) --
@@ -659,7 +660,7 @@ export async function startVoiceStack(
   );
   // --- music quiz: one per room, its clips through the room's music player ---
   const quizTops = mc.topSongs ? deezerTopTracks() : undefined;
-  const quizzes = new Quizzes({ settings: mc.quiz, log, sources: (r) => ({ ...(ytForSounds ? { yt: ytForSounds } : {}), ...(quizTops ? { topTracks: quizTops } : {}), recent: () => r.music.recent, log }) });
+  const quizzes = new Quizzes({ settings: mc.quiz, log, busy: (key) => (trivias.of(key) ? "We're in the middle of a game. Say stop the game first." : undefined), sources: (r) => ({ ...(ytForSounds ? { yt: ytForSounds } : {}), ...(quizTops ? { topTracks: quizTops } : {}), recent: () => r.music.recent, log }) });
   /** A room as the quiz sees it: it speaks there like a timer going off. */
   const quizRoom = (rm: Room): QuizRoom | undefined =>
     rm.music && {
@@ -673,6 +674,26 @@ export async function startVoiceStack(
       people: () => (rm.ui ? Number(rm.ui.isReady()) : spot && transport.isReady() ? humansIn(client.channels.cache.get(spot.channelId) as VoiceBasedChannel | undefined) : 0),
       nameOf: (id) => (nameOf(id) === 'someone' ? undefined : nameOf(id)),
     };
+  // --- trivia, riddles, would you rather: one game per room, run here (features/trivia.ts) ---
+  const trivias = new TriviaGames({
+    settings: config.trivia,
+    log,
+    seen: new SeenQuestions(stateDir ? join(stateDir, 'trivia-seen.json') : undefined),
+    ...(config.trivia.openTdb ? { openTdb: new OpenTdb({ log }) } : {}),
+    busy: (key) => (quizzes.of(key) ? 'A music quiz is going. Say stop the quiz first.' : undefined),
+  });
+  /** A room as a game sees it. Its history is kept per server, or per PC. */
+  const triviaRoom = (rm: Room): TriviaRoom => ({
+    key: rm.key,
+    place: rm.ui ? rm.key : `guild:${spot?.guildId ?? config.guildId ?? 'discord'}`,
+    say: async (text, to) => {
+      if (rm.ui ? !rm.ui.isReady() : !transport.isReady()) return;
+      rm.ui?.transcript('her', text);
+      await (rm.ctl ?? controller).announce(to, text, { listen: false });
+    },
+    people: () => (rm.ui ? Number(rm.ui.isReady()) : spot && transport.isReady() ? humansIn(client.channels.cache.get(spot.channelId) as VoiceBasedChannel | undefined) : 0),
+    nameOf: (id) => (nameOf(id) === 'someone' ? undefined : nameOf(id)),
+  });
   /** People a name (or ping code) could be: her call first, then the server's
    *  members she knows, then Discord's member search. Bots left out. */
   async function findPeople(said: string, guildId: string | undefined): Promise<{ id: UserId; name: string }[]> {
@@ -757,7 +778,7 @@ export async function startVoiceStack(
       // Timers ring now (alarms.ts); reminders keep their own set tool.
       tools.push(...reminders.tools(inEnglish).filter((t) => t.spec.name === 'set_reminder'));
       tools.push(...alarmToolList);
-      tools.push(...notes.tools(inEnglish), ...games.tools());
+      tools.push(...notes.tools(inEnglish), ...games.tools(), trivias.tool((ctx) => triviaRoom(roomFor(ctx))));
       if (music) tools.push(...musicTools((ctx) => roomFor(ctx).music, taste, (id) => (userLang.get(id) ?? 'en') === 'en').map((t) => noMusicFromIgnored(inRoomOnly(notingStarts(t, musicStarts, (ctx) => roomFor(ctx).key)))), ...taste.tools(inEnglish), noMusicFromIgnored(inRoomOnly(quizzes.tool((ctx) => quizRoom(roomFor(ctx))))));
       if (sounds) tools.push(noMusicFromIgnored(inRoomOnly(soundTool(sounds))));
       tools.push(
@@ -933,6 +954,10 @@ export async function startVoiceStack(
         if (bgLlm) log.info('memory model', { model: bgLlm.model });
       }
       quizzes.useJudge(modelJudge(llm, (inTok, outTok) => ledger.addCost((inTok * brain.priceInPerM + outTok * brain.priceOutPerM) / 1e6)));
+      {
+        const cost = (inTok: number, outTok: number) => ledger.addCost((inTok * brain.priceInPerM + outTok * brain.priceOutPerM) / 1e6);
+        trivias.useModel(modelQuestions(llm, cost), triviaJudge(llm, cost));
+      }
       // Claude: the cached prompt is written while a question is still being listened to (brain/prewarm.ts).
       const warmer = brain.provider === 'anthropic' ? new CacheWarmer(llm, { ...brain.prewarm, allowed: () => ledger.check('', true).ok, onUsage: (u) => ledger.addCost(costUsd({ ...u, toolCalls: 0 })), log }) : undefined;
       const brainOptions: OrchestratorOptions = {
@@ -956,6 +981,7 @@ export async function startVoiceStack(
           ...(writingStore ? writingContext(writingStore, ctx.userId, ctx.speaker, dictations.has(ctx.userId)) : []),
           ...headsUp.context(ctx.userId, ctx.speaker),
           ...games.context(ctx),
+          ...trivias.context(roomFor(ctx).key),
           ...(roomFor(ctx).music ? [musicState(roomFor(ctx).music!), ...quizzes.context(roomFor(ctx).key), ...linksLine(links.forPrompt(ctx.userId, ctx.guildId)), ...taste.context(ctx.userId, ctx.speaker)] : []),
           ...(roomFor(ctx).ui ? [`${ctx.speaker} is talking to you through their PC (A.D.R.I.A.N. satellite), not in the Discord call. Music and sounds play on that PC.`] : []),
           // The PC rule is in every prompt: with it alone, the benches had "lock the front door" reach for pc_system and orders offered "on your PC".
@@ -1222,8 +1248,13 @@ export async function startVoiceStack(
 
   /** Everyday phrases answered locally (no model call, no cost). True if handled. */
   async function local(rm: Room, userId: UserId, command: string, signal: AbortSignal, onWorking?: (on: boolean) => void): Promise<boolean> {
+    // A game running here hears its answers and orders first; a start comes after the music quiz's.
+    const tr = triviaRoom(rm);
+    const playing = !!trivias.of(rm.key);
+    if (playing && (await trivias.local(tr, userId, command))) return true;
     const qr = quizRoom(rm);
     if (qr && (await quizzes.local(qr, userId, command))) return true;
+    if (!playing && (await trivias.local(tr, userId, command))) return true;
     if (rm.music && (await localMusic(rm, userId, command, signal, onWorking))) return true;
     if (isTimeQuestion(command)) {
       const t = dateFormat('en-US', { timeZone: config.timezone, hour: 'numeric', minute: '2-digit' }).format(new Date());
@@ -1705,6 +1736,9 @@ export async function startVoiceStack(
       if (isOwner(id) && config.ownerStopReply.trim()) void c.announce(id, config.ownerStopReply.trim());
     },
     isPriority: (id) => hasPriorityRole(id),
+    // A game the model runs has a question out: a short answer from anyone here
+    // goes to the judge, which knows the game. Long talk stays talk.
+    openToAll: (_id, text) => games.openIn(rm.key) && text.split(/\s+/).length <= 10,
     log: (event, fields) => log.info(event, rm.ui ? { ...fields, room: rm.key } : fields),
     // The PC shows "listening" only while she'd really take words without her name.
     ...(rm.ui
@@ -2071,8 +2105,9 @@ export async function startVoiceStack(
     const gapMs = prev ? Math.round(e.segmentClosedAt - (e.audioSeconds ?? 0) * 1000 - prev.segmentClosedAt) : undefined;
     if (gapMs !== undefined && gapMs >= 0 && gapMs < 1_200) log.info('quick continuation', { user: e.userId, gapMs, woke: e.woke });
     lastHeard.set(e.userId, { segmentClosedAt: e.segmentClosedAt, sttLatencyMs: e.sttLatencyMs, vadClosedAt: e.vadClosedAt, closedBy: e.closedBy, turnCheckMs: e.turnCheckMs, holdMs: e.holdMs, groqMs });
-    // A music quiz round is open: anyone's answer counts without her name.
+    // A music quiz round or a trivia question is open: anyone's answer counts without her name.
     if (!e.woke && quizzes.heard(rm.key, e.userId, e.text)) return;
+    if (!e.woke && trivias.heard(rm.key, e.userId, e.text)) return;
     if (e.woke) rm.mixer.duckFor(8_000);
     if (e.woke) log.info('wake', { user: e.userId, sttLatencyMs: e.sttLatencyMs, audioSeconds: e.audioSeconds, ...(e.loose ? { loose: true } : {}) });
     // What was a loose wake goes to the model whole ("Adrian is so slow today"

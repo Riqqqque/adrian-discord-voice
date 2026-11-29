@@ -61,7 +61,7 @@ Everything below is in the current release (0.17.1), except what is marked *(nex
 - Web search through Tavily.
 
 **Games** (always on)
-- Party games: trivia, would-you-rather and riddles with a scoreboard, dice, coin flips. The music quiz is listed under music.
+- Party games: trivia (from Open Trivia DB, or on any topic), riddles and would-you-rather that run themselves: she reads the choices, hears everyone's answers without her name, keeps score and never repeats a question. Also twenty questions and other games, dice and coin flips. The music quiz is listed under music.
 
 **Voice**
 - 54 built-in Kokoro voices run locally, plus a local Piper voice for Vietnamese. Speech is loudness-matched (about -16 LUFS).

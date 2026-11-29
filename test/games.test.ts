@@ -18,10 +18,10 @@ describe('party games', () => {
     expect(rollDice('banana')).toBeUndefined();
   });
 
-  it('shares one trivia game and scoreboard across the call', async () => {
+  it('shares one game and scoreboard across the call', async () => {
     const g = new PartyGames();
     const game = g.tools().find((t) => t.spec.name === 'game')!;
-    await game.run({ action: 'start', kind: 'trivia' }, sig(), morgan);
+    await game.run({ action: 'start', kind: 'capital cities' }, sig(), morgan);
     await game.run({ action: 'ask', question: 'What is the capital of Australia?', answer: 'Canberra' }, sig(), morgan);
     // Sam, in the same call, sees the open question and the secret answer.
     const ctx = g.context(sam).join('\n');
@@ -45,9 +45,43 @@ describe('party games', () => {
     for (const n of [40, 200, 100]) expect(line).toContain(JSON.stringify(payload.slice(0, n)));
     expect(line).not.toContain(payload.slice(0, 201));
     await game.run({ action: 'award', player: payload }, sig(), sam);
-    const scores = g.context(morgan).join('\n');
+    // The scores line (the question asked stays listed on its own line, capped at 120).
+    const scores = g.context(morgan)[0]!;
     expect(scores).toContain(JSON.stringify(payload.slice(0, 40)));
     expect(scores).not.toContain(payload.slice(0, 41));
+  });
+
+  it('sends trivia, riddles and would you rather to the trivia tool', async () => {
+    const g = new PartyGames();
+    const game = g.tools().find((t) => t.spec.name === 'game')!;
+    for (const kind of ['trivia', 'movie trivia', 'riddles', 'would you rather', 'true or false', 'quiz'])
+      expect(await game.run({ action: 'start', kind, question: 'q', answer: 'a' }, sig(), morgan)).toContain('trivia tool');
+    expect(g.context(morgan)).toEqual([]);
+  });
+
+  it('refuses a question already asked, or another with the same answer, and lists what was asked', async () => {
+    const g = new PartyGames();
+    const game = g.tools().find((t) => t.spec.name === 'game')!;
+    await game.run({ action: 'start', kind: 'twenty questions', question: 'Is it an animal?', answer: 'a cat' }, sig(), morgan);
+    await game.run({ action: 'award', player: 'Sam' }, sig(), sam);
+    expect(await game.run({ action: 'ask', question: 'is it an ANIMAL', answer: 'a dog' }, sig(), morgan)).toContain('already asked');
+    expect(await game.run({ action: 'ask', question: 'What purrs?', answer: 'A cat' }, sig(), morgan)).toContain('Question 2 is open');
+    expect(await game.run({ action: 'ask', question: 'What meows?', answer: 'a cat' }, sig(), morgan)).toContain('that answer was already asked');
+    const ctx = g.context(sam).join('\n');
+    expect(ctx).toContain('Asked already in this game');
+    expect(ctx).toContain('Is it an animal?');
+    expect(ctx).toContain('What purrs?');
+  });
+
+  it('says a question is open in a room, for answers from anyone, and keys games by room', async () => {
+    const g = new PartyGames(Date.now, (ctx) => `room:${ctx.channelId}`);
+    const game = g.tools().find((t) => t.spec.name === 'game')!;
+    expect(g.openIn('room:c1')).toBe(false);
+    await game.run({ action: 'start', kind: 'twenty questions', question: 'Animal, vegetable or mineral?', answer: 'animal' }, sig(), morgan);
+    expect(g.openIn('room:c1')).toBe(true);
+    expect(g.openIn('room:c2')).toBe(false);
+    await game.run({ action: 'award', player: 'Sam' }, sig(), sam);
+    expect(g.openIn('room:c1')).toBe(false);
   });
 
   it('keeps a question on one line, whatever it holds', async () => {

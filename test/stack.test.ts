@@ -11,6 +11,7 @@ import { ConversationOrchestrator } from '../src/brain/orchestrator.js';
 import { PocConfigSchema } from '../src/config.js';
 import { MusicPlayer, YoutubeSource } from '../src/features/music.js';
 import { QUIZ_BUSY } from '../src/features/quiz.js';
+import { OpenTdb } from '../src/features/trivia.js';
 import { UsageLedger } from '../src/limits/usage-ledger.js';
 import { cloud } from '../src/core/http.js';
 import type { TurnOptions } from '../src/listen/pipeline.js';
@@ -3216,6 +3217,73 @@ describe('a music quiz in the call', () => {
     r.heard(r.discordPipe, SAM, 'hey adrian stop the quiz', 'stop the quiz');
     await until(() => r.tts.calls.some((t) => t.startsWith('Quiz over.')), 'the end');
     expect(r.llmBodies).toHaveLength(0);
+    await r.stack.stop();
+  });
+});
+
+describe('trivia in the call', () => {
+  const q = (n: number) => ({ id: `otd:${n}`, text: `Which city is number ${n}?`, answer: `Paris${n}`, accept: [], choices: [`Paris${n}`, `London${n}`, `Rome${n}`, `Berlin${n}`], category: n % 2 ? 'Geography' : 'History' });
+
+  it("anyone's answer counts without her name, side talk is left alone, and no model call is made", async () => {
+    const r = await rig();
+    r.client.channels.cache.set(CALL, { members: { filter: () => ({ size: 3 }) }, isVoiceBased: () => true } as never);
+    const site = vi.spyOn(OpenTdb.prototype, 'questions').mockResolvedValue([q(1), q(2), q(3), q(4)]);
+    r.heard(r.discordPipe, SAM, "hey adrian let's play trivia", "let's play trivia");
+    await until(() => r.tts.calls.some((t) => t.startsWith('Question 1.')), 'the first question');
+    expect(r.tts.calls.some((t) => t.startsWith('Trivia! Ten questions'))).toBe(true);
+    expect(r.tts.calls.find((t) => t.startsWith('Question 1.'))).toContain('Is it Paris1, London1, Rome1, or Berlin1?');
+    const said = r.tts.calls.length;
+    // Side talk from someone she never spoke to: nothing.
+    r.heard(r.discordPipe, OWNER, 'bro what are we eating tonight');
+    await sleep(40);
+    expect(r.tts.calls.slice(said)).toEqual([]);
+    // Their answer, without her name, counts.
+    r.heard(r.discordPipe, OWNER, 'is it Paris one');
+    await until(() => r.tts.calls.some((t) => t.includes('Paris1')  && /Yes!|Correct!|That's it/.test(t)), 'the point');
+    r.heard(r.discordPipe, SAM, "what's the score");
+    await until(() => r.tts.calls.some((t) => t.startsWith('After 1 question:')), 'the score');
+    r.heard(r.discordPipe, SAM, 'stop the trivia');
+    await until(() => r.tts.calls.some((t) => t.startsWith('Game over.')), 'the end');
+    expect(r.llmBodies).toHaveLength(0);
+    expect(site).toHaveBeenCalled();
+    // Asked once here: a new game keeps it out.
+    expect(JSON.parse(readFileSync(join(r.dir, 'trivia-seen.json'), 'utf8'))[`guild:${GUILD}`].ids).toContain('otd:1');
+    await r.stack.stop();
+  });
+
+  it('a music quiz and trivia never run at once', async () => {
+    const r = await rig();
+    r.client.channels.cache.set(CALL, { members: { filter: () => ({ size: 2 }) }, isVoiceBased: () => true } as never);
+    vi.spyOn(OpenTdb.prototype, 'questions').mockResolvedValue([q(1), q(2), q(3)]);
+    r.heard(r.discordPipe, SAM, 'hey adrian start trivia', 'start trivia');
+    await until(() => r.tts.calls.some((t) => t.startsWith('Question 1.')), 'the first question');
+    r.heard(r.discordPipe, SAM, 'hey adrian give us some riddles', 'give us some riddles');
+    await until(() => r.tts.calls.some((t) => t.includes('already playing')), 'the refusal');
+    await r.stack.stop();
+  });
+});
+
+describe('a game the model runs', () => {
+  it("while its question is open, anyone's short answer reaches the judge; long talk doesn't", async () => {
+    const r = await rig();
+    const people = new Collection<string, unknown>();
+    for (const [id, name] of [[SAM, 'Sam'], [OWNER, 'Morgan'], ['100000000000000050', 'Jo']] as const) people.set(id, { id, displayName: name, user: { bot: false, username: name.toLowerCase() } });
+    r.client.channels.cache.set(CALL, { id: CALL, members: people, isVoiceBased: () => true } as never);
+    r.steps.push({ parts: [toolCall('game', JSON.stringify({ action: 'start', kind: 'twenty questions', question: 'Is it bigger than a breadbox?', answer: 'an elephant' })), usage(100, 10)] });
+    r.steps.push({ parts: [text('Is it bigger than a breadbox?'), usage(100, 10)] });
+    r.heard(r.discordPipe, SAM, "hey adrian let's play twenty questions", "let's play twenty questions");
+    await until(() => r.llmBodies.length === 2, 'the start');
+    await until(() => r.tts.calls.some((t) => t.includes('breadbox')), 'the question');
+    await sleep(30);
+    r.steps.push({ parts: [text('Yes it is!'), usage(100, 10)] });
+    // Someone she never answered, no name: it reaches her as a maybe.
+    r.heard(r.discordPipe, OWNER, 'yes way bigger');
+    await until(() => r.llmBodies.length === 3, 'the answer reaching the judge');
+    await sleep(30);
+    const n = r.llmBodies.length;
+    r.heard(r.discordPipe, '100000000000000050', 'so anyway I was telling my cousin about that new restaurant downtown last weekend and it was honestly great');
+    await sleep(60);
+    expect(r.llmBodies.length).toBe(n);
     await r.stack.stop();
   });
 });

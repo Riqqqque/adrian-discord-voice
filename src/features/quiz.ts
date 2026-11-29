@@ -150,7 +150,7 @@ export function answerTitle(title: string): string {
   return songKey(title.replace(/\s+(?:ft\.?|feat\.?|featuring)\s.*$/i, '')) || fold(title);
 }
 
-function editDistance(a: string, b: string): number {
+export function editDistance(a: string, b: string): number {
   if (a === b) return 0;
   const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
@@ -166,8 +166,10 @@ function editDistance(a: string, b: string): number {
 }
 
 /** Same word, allowing for how speech recognition spells (weekend/weeknd, light/lights). */
-function sameWord(a: string, b: string): boolean {
+export function sameWord(a: string, b: string): boolean {
   if (a === b) return true;
+  // A number is that number: 1996 isn't a misspelled 1990.
+  if (/\d/.test(a) || /\d/.test(b)) return false;
   const n = Math.max(a.length, b.length);
   if (Math.min(a.length, b.length) < 4) return false;
   return editDistance(a, b) <= (n >= 8 ? 2 : 1);
@@ -898,6 +900,8 @@ export class Quizzes {
       settings: QuizSettings;
       log: Log;
       sources(room: QuizRoom): SongSources;
+      /** Another game (trivia) has this room: what to say. */
+      busy?: (key: string) => string | undefined;
       now?: () => number;
       after?: (ms: number, fn: () => void) => () => void;
     },
@@ -916,6 +920,8 @@ export class Quizzes {
   start(room: QuizRoom, userId: UserId, opts: Partial<QuizOptions>): string | undefined {
     if (!this.o.settings.enabled) return "The music quiz is turned off.";
     if (this.of(room.key)) return 'A quiz is already going. Say stop the quiz to end it.';
+    const other = this.o.busy?.(room.key);
+    if (other) return other;
     const options: QuizOptions = { ...opts, rounds: Math.min(20, Math.max(1, Math.round(opts.rounds ?? this.o.settings.rounds))) };
     if (options.played && room.music.recent.filter((t) => t.kind !== 'podcast').length < 4) return "We haven't played enough songs here yet. Try a genre or a decade.";
     const after = this.o.after ?? ((ms, fn) => {

@@ -595,6 +595,17 @@ export const PocConfigSchema = z.object({
         .default({ enabled: true, rounds: 8, clipSeconds: 20, hintSeconds: 12 }),
     })
     .default({ enabled: true, ffmpeg: 'ffmpeg', plexBackup: true, volume: 0.5, duckLevel: 0.2, maxQueue: 25, autoplay: true, prefix: '!', topSongs: true, directSearch: true, quiz: { enabled: true, rounds: 8, clipSeconds: 20, hintSeconds: 12 } }),
+  /** Trivia, riddles and would-you-rather, run by the bot itself. Questions
+   *  from Open Trivia DB (`openTdb`, fetched at run time) and the model. */
+  trivia: z
+    .object({
+      enabled: z.boolean().default(true),
+      rounds: z.number().int().min(1).max(30).default(10),
+      /** Seconds to answer once a question is read (riddles get half again). */
+      answerSeconds: z.number().int().min(8).max(90).default(20),
+      openTdb: z.boolean().default(true),
+    })
+    .default({ enabled: true, rounds: 10, answerSeconds: 20, openTdb: true }),
   /** Cloud voice for English replies; the local voice stays as fallback. */
   cloudVoice: z
     .object({

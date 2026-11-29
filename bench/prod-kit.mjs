@@ -20,6 +20,7 @@ import { Briefing } from '../dist/features/briefing.js';
 import { discordTools, RelayLimiter } from '../dist/features/discordinfo.js';
 import { GAME_NIGHT_RULE, gameNightTool } from '../dist/features/gamenight.js';
 import { PartyGames } from '../dist/features/games.js';
+import { SeenQuestions, TriviaGames } from '../dist/features/trivia.js';
 import { gameServerTool } from '../dist/features/gameservers.js';
 import { HANDOFF_RULE, handoffTools, tellCallTool } from '../dist/features/handoff.js';
 import { Headlines } from '../dist/features/headlines.js';
@@ -66,6 +67,7 @@ export function prodKit(c, { record = () => {}, answers = {}, pc = 'connected', 
   const headsUp = new HeadsUp(undefined, c.headsUp, { sources: {}, timezone: tz, isOwner: () => false, audible: () => false, quiet: () => true, say: async () => false, log: quiet });
   const recap = new Recap(undefined, { enabled: false, timezone: tz, day: 0, hour: 18 }, { sources: {}, post: async () => {}, nameOf: () => 'x', named: () => false, isOwner: () => false, log: quiet });
   const quizzes = new Quizzes({ settings: c.music?.quiz ?? {}, log: quiet, sources: () => ({ recent: () => [], log: quiet }) });
+  const trivias = new TriviaGames({ settings: { enabled: true, rounds: 10, answerSeconds: 20 }, log: quiet, seen: new SeenQuestions() });
   const unused = { url: 'http://unused.invalid', token: 'unused', apiKey: 'unused' };
   const real = [
     timeTool(tz),
@@ -77,6 +79,7 @@ export function prodKit(c, { record = () => {}, answers = {}, pc = 'connected', 
     ...music.musicTools(stubPlayer, taste),
     ...taste.tools(),
     quizzes.tool(() => undefined),
+    trivias.tool(() => undefined),
     soundTool({ find: async () => undefined, play: async () => {} }),
     ...(pc ? pcTools({ pcFor: () => (pc === 'absent' ? undefined : fakePc), findVideo: async () => 'jfKfPfyJRdk' }) : []),
     ...discordTools({ client: {}, allowedGuilds: [], members: false, presences: false, timezone: tz }, { limiter: new RelayLimiter(10, 5), isOwner: () => false, maxChars: 500 }),

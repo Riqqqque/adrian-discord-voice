@@ -59,6 +59,9 @@ export interface ControllerDeps {
    *  follow-up window, and talking over her doesn't stop her. "Yes?" and her
    *  questions still take the next words. */
   quiet?(userId: UserId): boolean;
+  /** A game she runs with the model has a question open here: anyone's short
+   *  words may be an answer, so they go to the judge like a follow-up. */
+  openToAll?(userId: UserId, text: string): boolean;
 }
 
 export interface HeardInput {
@@ -324,7 +327,7 @@ export class ConversationController {
     }
 
     const wasExpecting = (this.expecting.get(e.userId) ?? 0) > spokenAt;
-    if (!e.woke && !wasExpecting && !this.followUpOpen(e.userId, spokenAt)) return;
+    if (!e.woke && !wasExpecting && !this.followUpOpen(e.userId, spokenAt) && !(text && !this.d.quiet?.(e.userId) && this.d.openToAll?.(e.userId, text))) return;
     // Nothing but her name, however many times: the quick "Yes?", not the model.
     // A loose wake goes to the model as they said it, name and all: "can you
     // heal Adrian?" without the name would read as a question to her.

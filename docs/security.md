@@ -140,6 +140,7 @@ On the server, under `/var/lib/adrian` (mode 0750, service user only) and
 | What people asked to remember, and what was learned about them | `notes.json` |
 | Reminders, alarms, saved alarm sounds | `reminders.json`, `alarms.json`, `alarm-sounds/` |
 | Artists each person asks for, likes and dislikes | `music-taste.json` |
+| Trivia questions asked per server or PC (ids and the latest question texts, no answers or names) | `trivia-seen.json` |
 | People an owner told her to ignore | `ignored.json` |
 | Drafts, their versions, word lists, writing logs and templates, one file per person (only with `writing.enabled`) | `writing/<id>.json` |
 | Files people sent her, kept two weeks (only with `writing.documents`) | `documents/<id>/` |

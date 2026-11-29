@@ -419,6 +419,10 @@ sudo adrian restart
 | `music.quiz.rounds` | integer 1-20 | `8` | Rounds when none are asked for | `5` |
 | `music.quiz.clipSeconds` | integer 8-45 | `20` | How long each clip plays | `25` |
 | `music.quiz.hintSeconds` | integer 3-40 | `12` | When the hint comes. Never later than 60% of the clip (with `clipSeconds` 20, at most 12) | `10` |
+| `trivia.enabled` | boolean | `true` | Trivia, riddles and would-you-rather run by the bot | `false` |
+| `trivia.rounds` | integer 1-30 | `10` | Trivia questions when none are asked for (riddles 6, would-you-rather 8) | `15` |
+| `trivia.answerSeconds` | integer 8-90 | `20` | Seconds to answer once a question is read; riddles get half again | `30` |
+| `trivia.openTdb` | boolean | `true` | Questions from Open Trivia DB (opentdb.com) for its categories. Off: the model writes every question | `false` |
 
 `music.ytdlp` can be set with `adrian config`, but leave it unset unless you have a reason: the pinned copy next to the models is the one updates replace when YouTube breaks the old one.
 

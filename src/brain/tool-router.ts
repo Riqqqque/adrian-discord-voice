@@ -25,7 +25,7 @@ const GROUPS: { tools: string[]; words: RegExp; when?: (h: RouteHints) => boolea
     words: /\b(remember|forget|note (that|down)|don'?t forget|keep in mind|save (that|this))\b/i,
   },
   {
-    tools: ['roll_dice', 'flip_coin', 'game'],
+    tools: ['roll_dice', 'flip_coin', 'game', 'trivia'],
     words: /\b(roll|dice|die|d\d+|coin|flip|heads|tails|trivia|quiz|riddles?|game|play|score|points?|would you rather|guess|random|pick (one|a number)|answer|winner|round)\b/i,
     when: (h) => !!h.gameRunning,
   },
